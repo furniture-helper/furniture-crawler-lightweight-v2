@@ -16,6 +16,10 @@ export function normalizeBaseUrl(baseUrl: string): string {
     return url.origin;
 }
 
+export function getStoreDomain(baseUrl: string): string {
+    return new URL(normalizeBaseUrl(baseUrl)).hostname.replace(/^www\./i, '');
+}
+
 export function buildEndpointUrl(
     baseUrl: string,
     endpointPath: string,

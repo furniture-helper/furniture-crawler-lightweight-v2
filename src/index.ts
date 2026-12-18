@@ -1,12 +1,14 @@
 import { createProductCrawler } from './Crawler.js';
 import { loadConfig } from './config.js';
-import { buildShopifyEndpointUrl } from './adapters/ShopifyCrawler.js';
+import { PostgreSQLStorage } from './storage/PostgreSQLStorage.js';
+import {CSVStore} from "./storage/CSVStore.js";
 
 async function main(): Promise<void> {
     const config = loadConfig();
-    const crawler = await createProductCrawler(config);
-    const initialRequests = config.seedUrls.map((baseUrl) => buildShopifyEndpointUrl(baseUrl, 1));
-    await crawler.run(initialRequests);
+    // const storage = new PostgreSQLStorage();
+    const storage = new CSVStore();
+    const crawler = await createProductCrawler(config, storage);
+    await crawler.run(config.seedUrls);
 }
 
 main().catch((error: unknown) => {

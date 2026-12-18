@@ -4,14 +4,15 @@ import { DEFAULT_SEED_URLS, loadConfig } from './config.js';
 
 test('uses the documented store list and conservative runtime defaults', () => {
     const config = loadConfig({});
+    const defaultSeedCount = DEFAULT_SEED_URLS.length;
 
-    assert.equal(config.seedUrls.length, 50);
+    assert.ok(defaultSeedCount > 0);
+    assert.equal(config.seedUrls.length, defaultSeedCount);
     assert.equal(config.maxConcurrency, 1);
-    assert.equal(config.maxRequestsPerCrawl, 50);
+    assert.equal(config.maxRequestsPerCrawl, defaultSeedCount);
     assert.equal(config.headless, true);
     assert.equal(config.seedUrls[0], 'https://damro.lk');
     assert.equal(config.seedUrls.at(-1), 'https://pcpro.lk');
-    assert.equal(DEFAULT_SEED_URLS.length, 50);
 });
 
 test('accepts seed and runtime overrides', () => {

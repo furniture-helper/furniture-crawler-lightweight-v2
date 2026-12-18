@@ -1,6 +1,6 @@
 # Furniture Crawler Lightweight
 
-A TypeScript product-endpoint crawler built with Crawlee, Playwright, and Camoufox. It detects supported ecommerce APIs, paginates their JSON responses, and writes normalized product records to Crawlee's local dataset.
+A TypeScript product-endpoint crawler built with Crawlee, Playwright, and Camoufox. It detects supported ecommerce APIs, paginates their JSON responses, writes normalized product records to Crawlee's local dataset, and stores product data in PostgreSQL by default.
 
 Playwright is pinned to `1.57.0` to keep its Firefox protocol compatible with the Camoufox `0.11.5` integration.
 
@@ -8,10 +8,12 @@ Playwright is pinned to `1.57.0` to keep its Firefox protocol compatible with th
 
 | Adapter | Endpoint | Pagination | Output mapping |
 | --- | --- | --- | --- |
-| Shopify | `/products.json` | `limit=10&page=N` | One record per variant, using the product title and first image |
+| Shopify | `/products.json` | `limit=100&page=N` | One record per variant, using the product title and first image |
 | WooCommerce | `/wp-json/wc/store/v1/products` | `per_page=100&page=N` | One record per product |
 
-Each dataset record contains `title`, `sku`, `image`, `price`, and `available`, along with `sourceUrl` and the selected `crawler` name. Prices remain strings; WooCommerce minor-unit formatting does not use floating-point arithmetic.
+Each dataset record contains `title`, `sku`, `image`, `price`, `available`, `productUrl`, and `domain`, along with `sourceUrl` and the selected `crawler` name. Shopify product URLs are built from each product handle; WooCommerce uses its `permalink`. The domain is the store hostname without the scheme or a leading `www.`. Dataset prices remain strings; WooCommerce minor-unit formatting avoids floating-point arithmetic, and PostgreSQL validates prices before casting them to `numeric`.
+
+The Shopify and WooCommerce adapters each wait at least 10 seconds between their JSON endpoint requests.
 
 ## Run
 
@@ -26,9 +28,9 @@ npm start
 
 `npm run dev` runs the TypeScript entrypoint directly. `npm test` runs the endpoint, mapping, pagination, registry, and configuration tests without contacting live stores.
 
-The default seeds are the store domains documented in `lightweight-crawler.md`. Set `SEED_URLS` to a comma-separated list of absolute HTTP(S) store URLs to override them. The crawler uses Crawlee's Playwright lifecycle with Camoufox Firefox; product JSON is requested through the browser context's API request client, and ordinary HTML is not extracted.
+The default seeds are the store domains documented in `lightweight-crawler.md`. Set `SEED_URLS` to a comma-separated list of absolute HTTP(S) store URLs to override them. The crawler uses Crawlee's Playwright lifecycle with Camoufox Firefox. Each seed opens its store URL to establish a browser context; HTML is not extracted, and product endpoint JSON is requested through the context's API request client.
 
-Results are written to `storage/datasets/default/`. Crawlee's local storage can be read with its dataset tools or the Crawlee API.
+Crawler dataset records are written to `storage/datasets/default/`; product records are stored in the configured PostgreSQL database. `PostgreSQLStorage` writes to `public.pages`, `public.page_classifications`, and `public.page_inferred_labels`. New pages start with `s3_key = NOT_CRAWLED` and `is_active = true`; on duplicate URLs, product data is refreshed without resetting existing crawl state. A `structured_crawler_logs` row records each successfully completed domain crawl, including zero-product crawls, with its product count and completion timestamp. `CSVStore` is available as an alternative storage implementation and writes equivalent records to `storage/crawl_logs.csv` beside `products.csv`; the log file is recreated on the first crawl-log write per storage instance. Crawlee's local storage can be read with its dataset tools or the Crawlee API.
 
 ## Configuration
 
@@ -46,6 +48,29 @@ Results are written to `storage/datasets/default/`. Crawlee's local storage can 
 Invalid numeric, boolean, or URL configuration fails at startup instead of silently falling back.
 
 On Linux, install the browser's system libraries if the host does not already provide them. For example, Playwright provides `npx playwright install-deps firefox`.
+
+## PostgreSQL storage and IAM connector
+
+`PostgreSQLStorage` is the default storage implementation in `src/storage/PostgreSQLStorage.ts`. It uses `src/connectors/postgres/PostgresConnector.ts`, which exports `execute(query, params?)` backed by one lazy shared pool. Products are upserted in batches of 25; if a batch write fails, its products are retried individually so successful writes are retained, and any failures are reported in an `AggregateError` after all products have been attempted.
+
+| Variable | Description |
+| --- | --- |
+| `PG_HOST` | Amazon RDS PostgreSQL endpoint |
+| `PG_PORT` | PostgreSQL port (1–65535) |
+| `PG_DATABASE` | Database name |
+| `PG_SCHEMA` | Schema set as the session search path |
+| `RDS_IAM_USER` | PostgreSQL user authenticated through RDS IAM |
+
+AWS signing credentials and the region are resolved through the AWS SDK's default provider chains. Configure an AWS region (for example, through `AWS_REGION` or the active profile) and an AWS principal with `rds-db:connect` permission for the target database user. The PostgreSQL user must have the `rds_iam` role. The connector does not use or fall back to a database password. TLS is enabled, but certificate validation is disabled, so any certificate—including self-signed certificates—is accepted; use only on a trusted network.
+
+IAM tokens are valid for 15 minutes; the connector renews them automatically five minutes before expiry and retries failed refreshes. The refreshed token is used when the pool opens subsequent database connections.
+
+```ts
+import { PostgreSQLStorage } from './storage/PostgreSQLStorage.js';
+
+const storage = new PostgreSQLStorage();
+await storage.store(products);
+```
 
 ## Add an endpoint adapter
 

@@ -1,7 +1,8 @@
 import type { Product } from '../products/Product.js';
-import type { EndpointAdapter } from './EndpointAdapter.js';
+import type { EndpointAdapter, PageCrawlProgress } from './EndpointAdapter.js';
 import { isSuccessfulStatus, type JsonHttpClient } from '../http/JsonHttpClient.js';
-import { buildEndpointUrl } from '../utils/EndpointUrl.js';
+import { RequestThrottle } from '../http/RequestThrottle.js';
+import { buildEndpointUrl, getStoreDomain } from '../utils/EndpointUrl.js';
 import {
     readArrayProperty,
     readBooleanProperty,
@@ -54,7 +55,32 @@ function getWooCommerceProducts(body: unknown, context: string): unknown[] | und
     return body;
 }
 
-function mapWooCommerceProducts(items: unknown[], context: string): Product[] {
+function readWooCommerceProductUrl(
+    sourceProduct: Record<string, unknown>,
+    productContext: string,
+): string {
+    const permalink = readStringProperty(sourceProduct, 'permalink', productContext);
+    if (permalink.trim().length === 0) {
+        throw new TypeError(`${productContext}.permalink must be a non-empty URL`);
+    }
+
+    let url: URL;
+    try {
+        url = new URL(permalink);
+    } catch (error) {
+        throw new TypeError(`${productContext}.permalink must be an absolute URL`, { cause: error });
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new TypeError(`${productContext}.permalink must use HTTP or HTTPS`);
+    }
+    return url.toString();
+}
+
+function mapWooCommerceProducts(
+    items: unknown[],
+    context: string,
+    domain: string,
+): Product[] {
     return items.map((item, index) => {
         const productContext = `${context}[${index}]`;
         const sourceProduct = readRecord(item, productContext);
@@ -78,6 +104,8 @@ function mapWooCommerceProducts(items: unknown[], context: string): Product[] {
             image,
             price: formatWooCommercePrice(amount, minorUnit),
             available: readBooleanProperty(sourceProduct, 'is_in_stock', productContext),
+            productUrl: readWooCommerceProductUrl(sourceProduct, productContext),
+            domain,
         };
     });
 }
@@ -85,20 +113,29 @@ function mapWooCommerceProducts(items: unknown[], context: string): Product[] {
 export class WooCommerceCrawler implements EndpointAdapter {
     readonly name = 'WooCommerce';
 
+    constructor(private readonly requestThrottle = new RequestThrottle()) {}
+
     async detect(baseUrl: string, client: JsonHttpClient): Promise<boolean> {
         const url = buildWooCommerceEndpointUrl(baseUrl, 1);
-        const response = await client.getJson(url);
+        const response = await this.requestThrottle.run(() => client.getJson(url));
         if (!isSuccessfulStatus(response.status)) {
             return false;
         }
         return getWooCommerceProducts(response.body, `WooCommerce response from ${url}`) !== undefined;
     }
 
-    async crawl(baseUrl: string, client: JsonHttpClient): Promise<Product[]> {
+    async crawl(
+        baseUrl: string,
+        client: JsonHttpClient,
+        onPageProgress?: (progress: PageCrawlProgress) => void,
+    ): Promise<Product[]> {
         const products: Product[] = [];
+        const domain = getStoreDomain(baseUrl);
         for (let page = 1; ; page += 1) {
             const url = buildWooCommerceEndpointUrl(baseUrl, page);
-            const response = await client.getJson(url);
+            const pageStartedAt = Date.now();
+            onPageProgress?.({ status: 'started', page, url });
+            const response = await this.requestThrottle.run(() => client.getJson(url));
             if (!isSuccessfulStatus(response.status)) {
                 throw new Error(`WooCommerce endpoint returned HTTP ${response.status}: ${url}`);
             }
@@ -108,7 +145,16 @@ export class WooCommerceCrawler implements EndpointAdapter {
             if (items === undefined) {
                 throw new Error(`${context} does not contain a products array`);
             }
-            products.push(...mapWooCommerceProducts(items, context));
+            const productCountBeforePage = products.length;
+            products.push(...mapWooCommerceProducts(items, context, domain));
+            onPageProgress?.({
+                status: 'completed',
+                page,
+                url,
+                itemCount: items.length,
+                productCount: products.length - productCountBeforePage,
+                elapsedMs: Date.now() - pageStartedAt,
+            });
 
             if (items.length < WOOCOMMERCE_PAGE_SIZE) {
                 return products;

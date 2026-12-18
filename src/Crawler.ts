@@ -9,7 +9,8 @@ import { WooCommerceCrawler } from './adapters/WooCommerceCrawler.js';
 import { UnsupportedStoreError } from './errors/UnsupportedStoreError.js';
 import { PlaywrightJsonHttpClient } from './http/PlaywrightJsonHttpClient.js';
 import { CrawlerRegistry } from './registry/CrawlerRegistry.js';
-import { normalizeBaseUrl } from './utils/EndpointUrl.js';
+import type { Storage } from './storage/Storage.js';
+import { getStoreDomain, normalizeBaseUrl } from './utils/EndpointUrl.js';
 
 const BLOCKED_RESOURCE_TYPES = new Set(['image', 'stylesheet', 'media', 'font']);
 const CAMOUFOX_EXECUTABLE_NAMES = new Set([
@@ -53,7 +54,10 @@ async function findCamoufoxExecutable(directory: string): Promise<string | undef
     return undefined;
 }
 
-export async function createProductCrawler(config: CrawlerConfig): Promise<PlaywrightCrawler> {
+export async function createProductCrawler(
+    config: CrawlerConfig,
+    storage: Storage,
+): Promise<PlaywrightCrawler> {
     const executablePath = config.camoufoxInstallDir
         ? await findCamoufoxExecutable(config.camoufoxInstallDir)
         : undefined;
@@ -100,34 +104,103 @@ export async function createProductCrawler(config: CrawlerConfig): Promise<Playw
         ],
         requestHandler: async ({ request, page, pushData, log }) => {
             const baseUrl = normalizeBaseUrl(new URL(request.url).origin);
+            const requestHandlerStartedAt = Date.now();
             const client = new PlaywrightJsonHttpClient(
                 page.context().request,
                 config.requestTimeoutMs,
             );
 
+            log.info('Request handler started', { storeUrl: baseUrl });
+
             try {
+                const adapterSelectionStartedAt = Date.now();
+                log.info('Selecting store adapter', { storeUrl: baseUrl });
                 const adapter = await registry.select(baseUrl, client);
-                const products = await adapter.crawl(baseUrl, client);
+                log.info('Store adapter selected', {
+                    storeUrl: baseUrl,
+                    crawler: adapter.name,
+                    elapsedMs: Date.now() - adapterSelectionStartedAt,
+                });
+
+                const productCrawlStartedAt = Date.now();
+                log.info('Product crawl started', {
+                    storeUrl: baseUrl,
+                    crawler: adapter.name,
+                });
+                const products = await adapter.crawl(baseUrl, client, (progress) => {
+                    const pageContext = {
+                        storeUrl: baseUrl,
+                        crawler: adapter.name,
+                        page: progress.page,
+                        endpointUrl: progress.url,
+                    };
+                    if (progress.status === 'started') {
+                        log.info('Product API page started', pageContext);
+                        return;
+                    }
+
+                    log.info('Product API page completed', {
+                        ...pageContext,
+                        itemCount: progress.itemCount,
+                        productCount: progress.productCount,
+                        elapsedMs: progress.elapsedMs,
+                    });
+                });
+                const crawledAt = new Date();
+                log.info('Product crawl completed', {
+                    storeUrl: baseUrl,
+                    crawler: adapter.name,
+                    productCount: products.length,
+                    elapsedMs: Date.now() - productCrawlStartedAt,
+                });
+                await storage.LogCrawl(getStoreDomain(baseUrl), products.length, crawledAt);
+
                 if (products.length > 0) {
+                    const datasetWriteStartedAt = Date.now();
+                    log.info('Dataset write started', {
+                        storeUrl: baseUrl,
+                        productCount: products.length,
+                    });
                     await pushData(products.map((product) => ({
                         ...product,
                         sourceUrl: baseUrl,
-                        crawler: adapter.name,
                     })));
+                    log.info('Dataset write completed', {
+                        storeUrl: baseUrl,
+                        productCount: products.length,
+                        elapsedMs: Date.now() - datasetWriteStartedAt,
+                    });
                 }
+
+                const storageWriteStartedAt = Date.now();
+                log.info('Storage write started', {
+                    storeUrl: baseUrl,
+                    productCount: products.length,
+                });
+                await storage.store(products);
+                log.info('Storage write completed', {
+                    storeUrl: baseUrl,
+                    productCount: products.length,
+                    elapsedMs: Date.now() - storageWriteStartedAt,
+                });
                 log.info('Crawl result', {
                     storeUrl: baseUrl,
                     crawler: adapter.name,
                     productCount: products.length,
+                    elapsedMs: Date.now() - requestHandlerStartedAt,
                 });
             } catch (error) {
                 if (error instanceof UnsupportedStoreError) {
-                    log.info('No registered crawler supports this store', { storeUrl: baseUrl });
+                    log.info('No registered crawler supports this store', {
+                        storeUrl: baseUrl,
+                        elapsedMs: Date.now() - requestHandlerStartedAt,
+                    });
                     return;
                 }
                 log.error('Store crawl failed', {
                     storeUrl: baseUrl,
                     error: errorMessage(error),
+                    elapsedMs: Date.now() - requestHandlerStartedAt,
                 });
                 throw error;
             }
