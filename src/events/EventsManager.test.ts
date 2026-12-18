@@ -40,6 +40,7 @@ test('publishes queued events in batches when the configured threshold is reache
         domain: 'shop.example',
         duration: 125,
         status: CrawlerEventStatus.SUCCESS,
+        source: 'ecs_crawler',
     });
     assert.equal(manager.batches[0]?.[1]?.event.domain, 'shop.example');
 
@@ -62,6 +63,7 @@ test('flushes the remaining events before closing the transport', async () => {
         domain: 'shop.example',
         duration: 42,
         status: CrawlerEventStatus.FAILURE,
+        source: 'ecs_crawler',
         error: 'request failed',
     });
     assert.equal(manager.closed, true);

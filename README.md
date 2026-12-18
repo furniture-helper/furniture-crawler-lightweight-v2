@@ -43,6 +43,7 @@ Crawler dataset records are written to `storage/datasets/default/`; product reco
 | `REQUEST_HANDLER_TIMEOUT_S` | `120` | Maximum time per store request handler |
 | `REQUEST_TIMEOUT_MS` | `30000` | Timeout for each product endpoint request |
 | `HEADLESS` | `true` | Run Camoufox headlessly (`true`/`false`, `1`/`0`, `yes`/`no`, or `on`/`off`) |
+| `LOG_LEVEL` | `info` | Minimum log severity: `debug`, `info`, `warn`/`warning`, or `error` (case-insensitive) |
 | `CAMOUFOX_INSTALL_DIR` | Camoufox default | Optional installed-browser directory; if set, it must contain a supported Camoufox/Firefox executable |
 | `KAFKA_BROKERS` / `KAFKA_BROKER` | Disabled | Optional comma-separated broker list or single broker (the singular name is supported for compatibility); setting one enables event streaming |
 | `CRAWLER_EVENTS_TOPIC` | — | Kafka topic for crawl success/failure events (required when Kafka is enabled) |

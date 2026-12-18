@@ -5,11 +5,12 @@ export type LogRecord = Readonly<Record<string, unknown>>;
 export interface LogEntry {
     level: LogLevel;
     timestamp: string;
-    record: LogRecord;
+    [key: string]: unknown;
 }
 
 export class JsonLogger {
     private static instance: JsonLogger | undefined;
+    private minimumLevel: LogLevel | undefined;
 
     private constructor() {}
 
@@ -19,12 +20,44 @@ export class JsonLogger {
     }
 
     log(level: LogLevel, record: LogRecord): void {
+        const minimumLevel = (this.minimumLevel ??= this.readMinimumLevel());
+        if (this.levelPriority(level) < this.levelPriority(minimumLevel)) {
+            return;
+        }
+
         const entry: LogEntry = {
             level,
             timestamp: new Date().toISOString(),
-            record,
         };
+        for (const [key, value] of Object.entries(record)) {
+            if (key !== 'level' && key !== 'timestamp') {
+                entry[key] = value;
+            }
+        }
         console.log(JSON.stringify(entry));
+    }
+
+    private readMinimumLevel(): LogLevel {
+        const configuredLevel = process.env.LOG_LEVEL?.trim().toLowerCase();
+        switch (configuredLevel) {
+            case undefined:
+            case '':
+            case 'info':
+                return 'info';
+            case 'debug':
+            case 'warn':
+            case 'error':
+                return configuredLevel;
+            case 'warning':
+                return 'warn';
+            default:
+                console.warn(`Unsupported LOG_LEVEL "${configuredLevel}"; defaulting to info`);
+                return 'info';
+        }
+    }
+
+    private levelPriority(level: LogLevel): number {
+        return { debug: 0, info: 1, warn: 2, error: 3 }[level];
     }
 
     debug(record: LogRecord): void {

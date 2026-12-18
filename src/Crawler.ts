@@ -201,6 +201,27 @@ export async function createProductCrawler(
                     productCount: products.length,
                     elapsedMs: Date.now() - requestHandlerStartedAt,
                 });
+
+                try {
+                    for (const product of products) {
+                        await eventsManager.pushCrawlEvent(baseUrl, 0, CrawlerEventStatus.SUCCESS);
+                        await eventsManager.pushClassificationEvent(product.productUrl, "product");
+                        await eventsManager.pushExtractionEvent(
+                            product.productUrl,
+                            product.title,
+                            Number(product.price),
+                            product.image,
+                            product.available,
+                        );
+                    }
+                } catch (error) {
+                    logger.error({
+                        event: 'Failed to push events',
+                        storeUrl: baseUrl,
+                        error: errorMessage(error),
+                    });
+                }
+
                 await storage.logCrawl(getStoreDomain(baseUrl), products.length, crawledAt);
                 for (const product of products) {
                     const productPrice = Number(product.price);

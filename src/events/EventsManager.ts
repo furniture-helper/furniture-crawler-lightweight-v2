@@ -14,6 +14,7 @@ export interface EventData {
 export type CrawlEventData = EventData & {
     duration: number;
     status: CrawlerEventStatus;
+    source: string;
     error?: string;
 };
 
@@ -110,6 +111,7 @@ export abstract class BufferedEventsManager implements EventsManager {
             domain: getStoreDomain(url),
             duration,
             status,
+            source: 'ecs_lightweight_crawler',
             ...(error === undefined ? {} : { error }),
         };
         await this.enqueueEvent(event, EventCategory.CRAWL);
@@ -121,7 +123,7 @@ export abstract class BufferedEventsManager implements EventsManager {
             domain: getStoreDomain(url),
             classification,
             confidence: 1.0,
-            source: 'ecs_crawler',
+            source: 'ecs_lightweight_crawler',
         };
         await this.enqueueEvent(event, EventCategory.CLASSIFICATION);
     }
@@ -140,7 +142,7 @@ export abstract class BufferedEventsManager implements EventsManager {
             productPrice,
             productImageUrl,
             inStock,
-            source: 'ecs_crawler',
+            source: 'ecs_lightweight_crawler',
         };
         await this.enqueueEvent(event, EventCategory.EXTRACTION);
     }
