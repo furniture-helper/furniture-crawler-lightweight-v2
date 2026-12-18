@@ -1,23 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_SEED_URLS, loadConfig } from './config.js';
+import { loadConfig } from './config.js';
 import { EventCategory } from './events/EventsManager.js';
 
-test('uses the documented store list and conservative runtime defaults', () => {
-    const config = loadConfig({});
-    const defaultSeedCount = DEFAULT_SEED_URLS.length;
+test('loads the documented domains from the default file and uses conservative runtime defaults', async () => {
+    const config = await loadConfig({});
 
-    assert.ok(defaultSeedCount > 0);
-    assert.equal(config.seedUrls.length, defaultSeedCount);
+    assert.ok(config.seedUrls.length > 0);
+    assert.equal(config.maxRequestsPerCrawl, config.seedUrls.length);
     assert.equal(config.maxConcurrency, 1);
-    assert.equal(config.maxRequestsPerCrawl, defaultSeedCount);
     assert.equal(config.headless, true);
     assert.equal(config.seedUrls[0], 'https://damro.lk');
     assert.equal(config.seedUrls.at(-1), 'https://pcpro.lk');
 });
 
-test('accepts seed and runtime overrides', () => {
-    const config = loadConfig({
+test('accepts seed and runtime overrides', async () => {
+    const config = await loadConfig({
         SEED_URLS: 'https://shop.example/store, http://second.example',
         MAX_CONCURRENCY: '3',
         MAX_REQUESTS_PER_CRAWL: '4',
@@ -38,18 +36,19 @@ test('accepts seed and runtime overrides', () => {
     assert.equal(config.camoufoxInstallDir, 'C:\\camoufox');
 });
 
-test('rejects invalid input rather than silently accepting it', () => {
-    assert.throws(() => loadConfig({ SEED_URLS: 'ftp://shop.example' }), /HTTP or HTTPS/);
-    assert.throws(() => loadConfig({ MAX_CONCURRENCY: '0' }), /positive integer/);
-    assert.throws(() => loadConfig({ HEADLESS: 'sometimes' }), /must be a boolean/);
+test('rejects invalid input rather than silently accepting it', async () => {
+    await assert.rejects(loadConfig({ SEED_URLS: 'ftp://shop.example' }), /HTTP or HTTPS/);
+    await assert.rejects(loadConfig({ MAX_CONCURRENCY: '0' }), /positive integer/);
+    await assert.rejects(loadConfig({ HEADLESS: 'sometimes' }), /must be a boolean/);
+    await assert.rejects(loadConfig({ DOMAIN_SOURCE: 'remote' }), /DOMAIN_SOURCE must be either file or postgres/);
 });
 
-test('keeps event streaming disabled unless Kafka brokers are configured', () => {
-    assert.equal(loadConfig({}).events, undefined);
+test('keeps event streaming disabled unless Kafka brokers are configured', async () => {
+    assert.equal((await loadConfig({})).events, undefined);
 });
 
-test('accepts Kafka brokers, per-category topics, and batch settings', () => {
-    const config = loadConfig({
+test('accepts Kafka brokers, per-category topics, and batch settings', async () => {
+    const config = await loadConfig({
         KAFKA_BROKERS: 'kafka-a:9092, kafka-b:9092',
         CRAWLER_EVENTS_TOPIC: 'crawler-events',
         CLASSIFICATION_EVENTS_TOPIC: 'classification-events',
@@ -70,8 +69,8 @@ test('accepts Kafka brokers, per-category topics, and batch settings', () => {
     });
 });
 
-test('accepts the singular KAFKA_BROKER setting from the original integration', () => {
-    const config = loadConfig({
+test('accepts the singular KAFKA_BROKER setting from the original integration', async () => {
+    const config = await loadConfig({
         KAFKA_BROKER: 'kafka:9092',
         CRAWLER_EVENTS_TOPIC: 'crawler-events',
         CLASSIFICATION_EVENTS_TOPIC: 'classification-events',
@@ -81,10 +80,10 @@ test('accepts the singular KAFKA_BROKER setting from the original integration', 
     assert.deepEqual(config.events?.brokers, ['kafka:9092']);
 });
 
-test('requires a Kafka topic for each event category when Kafka is enabled', () => {
-    assert.throws(
-        () => loadConfig({ KAFKA_BROKERS: 'kafka:9092' }),
+test('requires a Kafka topic for each event category when Kafka is enabled', async () => {
+    await assert.rejects(
+        loadConfig({ KAFKA_BROKERS: 'kafka:9092' }),
         /topic environment variable for crawl events is required/,
     );
-    assert.throws(() => loadConfig({ KAFKA_BROKERS: ' , ' }), /must contain at least one broker/);
+    await assert.rejects(loadConfig({ KAFKA_BROKERS: ' , ' }), /must contain at least one broker/);
 });

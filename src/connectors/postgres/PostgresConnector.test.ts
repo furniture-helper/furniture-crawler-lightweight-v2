@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Pool } from 'pg';
-import { execute } from './PostgresConnector.js';
+import { execute, query as queryRows } from './PostgresConnector.js';
 
 const POSTGRES_ENVIRONMENT_NAMES = [
     'PG_HOST',
@@ -81,7 +81,7 @@ test('executes parameterized SQL, returns void, and propagates query errors', as
             if (queryError) {
                 throw queryError;
             }
-            return {};
+            return { rows: [{ domain: 'shop.example' }] };
         });
 
         const query = 'INSERT INTO products (sku, title) VALUES ($1, $2)';
@@ -90,6 +90,10 @@ test('executes parameterized SQL, returns void, and propagates query errors', as
 
         assert.equal(result, undefined);
         assert.deepEqual(calls, [[query, params]]);
+
+        const rows = await queryRows<{ domain: string }>('SELECT DISTINCT(domain) FROM pages');
+        assert.deepEqual(rows, [{ domain: 'shop.example' }]);
+        assert.deepEqual(calls[1], ['SELECT DISTINCT(domain) FROM pages', undefined]);
 
         queryError = new Error('database unavailable');
         await assert.rejects(

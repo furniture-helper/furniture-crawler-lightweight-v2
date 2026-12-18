@@ -1,59 +1,7 @@
 import { normalizeBaseUrl } from './utils/EndpointUrl.js';
 import { EventCategory, type EventStreamConfiguration } from './events/EventsManager.js';
-
-const DEFAULT_DOMAINS = [
-    // 'damro.lk',
-    // 'singersl.com',
-    // 'strong.lk',
-    // 'singhagiri.lk',
-    // 'ugreen.lk',
-    // 'mysoftlogic.lk',
-    // 'raesl.lk',
-    // 'nanotek.lk',
-    // 'lifemobile.lk',
-    // 'fireworks.lk',
-    // 'simplytek.lk',
-    // 'agc.lk',
-    // 'redlinetech.lk',
-    // 'buyabans.com',
-    // 'bigdeals.lk',
-    // 'pettahkade.lk',
-    // 'homelux.lk',
-    // 'finez.lk',
-    // 'dialcom.lk',
-    // 'geniusmobile.lk',
-    // 'celltronics.lk',
-    'mansafit.com',
-    // 'luxuryx.lk',
-    // 'xclusive.lk',
-    // 'idealz.lk',
-    // 'laptop.lk',
-    // 'onei.lk',
-    // 'abansit.lk',
-    // 'mcentre.lk',
-    // 'chamacomputers.lk',
-    // 'brownsdeals.com',
-    // 'techzone.lk',
-    // 'buyzone.lk',
-    // 'xmobile.lk',
-    // 'barclays.lk',
-    // 'gamestreet.lk',
-    // 'rooter.lk',
-    // 'mstore.lk',
-    // 'thundermac.com',
-    // 'francium.lk',
-    // 'futureworld.com.lk',
-    // 'digibox.lk',
-    // 'omniware.lk',
-    // 'mdcomputers.lk',
-    // 'pcbuilders.lk',
-    // 'sltechie.lk',
-    // 'tecroot.lk',
-    // 'mskcomputers.lk',
-    // 'pcpro.lk',
-];
-
-export const DEFAULT_SEED_URLS = DEFAULT_DOMAINS.map((domain) => `https://${domain}`);
+import { createDomainSource } from './domains/DomainSource.js';
+import {logger} from "./logging/JsonLogger.js";
 
 export interface CrawlerConfig {
     seedUrls: string[];
@@ -113,18 +61,53 @@ function readBoolean(
     }
 }
 
-function readSeedUrls(env: Readonly<Record<string, string | undefined>>): string[] {
+async function readSeedUrls(env: Readonly<Record<string, string | undefined>>): Promise<string[]> {
     const raw = env.SEED_URLS;
-    if (raw === undefined) {
-        return [...DEFAULT_SEED_URLS];
+    if (raw !== undefined) {
+        const entries = raw.split(',').map((entry) => entry.trim()).filter(Boolean);
+        if (entries.length === 0) {
+            throw new TypeError('SEED_URLS must contain at least one comma-separated store URL');
+        }
+
+        return [...new Set(entries.map(normalizeBaseUrl))];
     }
 
-    const entries = raw.split(',').map((entry) => entry.trim()).filter(Boolean);
-    if (entries.length === 0) {
-        throw new TypeError('SEED_URLS must contain at least one comma-separated store URL');
+    const rawSource = env.DOMAIN_SOURCE?.trim().toLowerCase() || 'file';
+    if (rawSource !== 'file' && rawSource !== 'postgres') {
+        throw new TypeError('DOMAIN_SOURCE must be either file or postgres');
+    }
+    const source = createDomainSource(rawSource, env.DOMAINS_FILE?.trim() || 'domains.txt');
+    logger.info({
+        event: 'Reading seed URLs from domain source',
+        source: rawSource,
+    });
+
+    const domains = await source.getDomains();
+    logger.info({
+        event: 'Read seed URLs from domain source',
+        source: rawSource,
+        count: domains.length,
+        domains: domains,
+    })
+
+    const seedUrls = domains.map((domain) => {
+        let url: URL;
+        try {
+            url = new URL(`https://${domain.trim()}`);
+        } catch (error) {
+            throw new TypeError(`Invalid domain from ${rawSource} source: ${domain}`, { cause: error });
+        }
+        if (!url.hostname || url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
+            throw new TypeError(`Invalid domain from ${rawSource} source: ${domain}`);
+        }
+        return normalizeBaseUrl(url.origin);
+    });
+    const uniqueSeedUrls = [...new Set(seedUrls)];
+    if (uniqueSeedUrls.length === 0) {
+        throw new TypeError(`The ${rawSource} domain source returned no domains`);
     }
 
-    return [...new Set(entries.map(normalizeBaseUrl))];
+    return uniqueSeedUrls;
 }
 
 function readEventConfiguration(
@@ -158,10 +141,10 @@ function readEventConfiguration(
     };
 }
 
-export function loadConfig(
+export async function loadConfig(
     env: Readonly<Record<string, string | undefined>> = process.env,
-): CrawlerConfig {
-    const seedUrls = readSeedUrls(env);
+): Promise<CrawlerConfig> {
+    const seedUrls = await readSeedUrls(env);
     const installDir = env.CAMOUFOX_INSTALL_DIR?.trim();
     const events = readEventConfiguration(env);
 

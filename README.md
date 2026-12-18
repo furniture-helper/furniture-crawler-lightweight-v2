@@ -28,7 +28,7 @@ npm start
 
 `npm run dev` runs the TypeScript entrypoint directly. `npm test` runs the endpoint, mapping, pagination, registry, and configuration tests without contacting live stores.
 
-The default seeds are the store domains documented in `lightweight-crawler.md`. Set `SEED_URLS` to a comma-separated list of absolute HTTP(S) store URLs to override them. The crawler uses Crawlee's Playwright lifecycle with Camoufox Firefox. Each seed opens its store URL to establish a browser context; HTML is not extracted, and product endpoint JSON is requested through the context's API request client.
+Domains are loaded through the `DomainSource` interface. By default, `FileDomainSource` reads `domains.txt` (one domain per line; blank lines and lines beginning with `#` are ignored). Set `DOMAIN_SOURCE=postgres` to use `PostgresDomainSource`, which runs `SELECT DISTINCT(domain) FROM pages` using the configured PostgreSQL schema search path. `SEED_URLS` remains available as a comma-separated list of absolute HTTP(S) URLs and takes precedence over either source. Domains are normalized into HTTPS seed URLs. The crawler uses Crawlee's Playwright lifecycle with Camoufox Firefox. Each seed opens its store URL to establish a browser context; HTML is not extracted, and product endpoint JSON is requested through the context's API request client.
 
 Crawler dataset records are written to `storage/datasets/default/`; product records are stored in the configured PostgreSQL database. `PostgreSQLStorage` writes to `public.pages`, `public.page_classifications`, and `public.page_inferred_labels`. New pages start with `s3_key = NOT_CRAWLED` and `is_active = true`; on duplicate URLs, product data is refreshed without resetting existing crawl state. A `structured_crawler_logs` row records each successfully completed domain crawl, including zero-product crawls, with its product count and completion timestamp. `CSVStore` is available as an alternative storage implementation and writes equivalent records to `storage/crawl_logs.csv` beside `products.csv`; the log file is recreated on the first crawl-log write per storage instance. Crawlee's local storage can be read with its dataset tools or the Crawlee API.
 
@@ -36,7 +36,9 @@ Crawler dataset records are written to `storage/datasets/default/`; product reco
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `SEED_URLS` | Documented domain list | Comma-separated absolute store URLs; URLs must not contain a query or fragment |
+| `DOMAIN_SOURCE` | `file` | Domain source: `file` or `postgres` |
+| `DOMAINS_FILE` | `domains.txt` | File containing one domain per line; relative paths resolve from the process working directory |
+| `SEED_URLS` | Domain source result | Optional comma-separated absolute store URLs; overrides the selected domain source, and URLs must not contain a query or fragment |
 | `MAX_CONCURRENCY` | `1` | Maximum stores processed concurrently |
 | `MAX_REQUESTS_PER_CRAWL` | Number of seeds | Crawlee's request limit |
 | `NAVIGATION_TIMEOUT_S` | `30` | Browser navigation timeout |
@@ -60,7 +62,7 @@ On Linux, install the browser's system libraries if the host does not already pr
 
 ## PostgreSQL storage and IAM connector
 
-`PostgreSQLStorage` is the default storage implementation in `src/storage/PostgreSQLStorage.ts`. It uses `src/connectors/postgres/PostgresConnector.ts`, which exports `execute(query, params?)` backed by one lazy shared pool. Products are upserted in batches of 25; if a batch write fails, its products are retried individually so successful writes are retained, and any failures are reported in an `AggregateError` after all products have been attempted.
+`PostgreSQLStorage` is the default storage implementation in `src/storage/PostgreSQLStorage.ts`. It uses `src/connectors/postgres/PostgresConnector.ts`, which exports `execute(query, params?)` and `query(query, params?)` backed by one lazy shared pool. Products are upserted in batches of 25; if a batch write fails, its products are retried individually so successful writes are retained, and any failures are reported in an `AggregateError` after all products have been attempted.
 
 | Variable | Description |
 | --- | --- |

@@ -6,7 +6,7 @@ import { KafkaEventsManager } from './events/KafkaEventsManager.js';
 import { NoopEventsManager } from './events/NoopEventsManager.js';
 
 async function main(): Promise<void> {
-    const config = loadConfig();
+    const config = await loadConfig();
     const storage = new PostgreSQLStorage();
     // const storage = new CSVStore();
     const eventsManager = config.events

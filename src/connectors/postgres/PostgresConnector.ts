@@ -1,5 +1,6 @@
 import { Signer } from '@aws-sdk/rds-signer';
 import { Pool } from 'pg';
+import type { QueryResultRow } from 'pg';
 import { logger } from '../../logging/JsonLogger.js';
 import { RdsIamTokenProvider } from './RdsIamTokenProvider.js';
 
@@ -23,6 +24,7 @@ function readRequiredVariable(env: Environment, name: string): string {
 }
 
 function readPostgresConfig(env: Environment): PostgresConfig {
+    const host = readRequiredVariable(env, 'PG_HOST');
     const rawPort = readRequiredVariable(env, 'PG_PORT');
     if (!/^\d+$/.test(rawPort)) {
         throw new TypeError('PG_PORT must be a positive integer');
@@ -34,7 +36,7 @@ function readPostgresConfig(env: Environment): PostgresConfig {
     }
 
     return {
-        host: readRequiredVariable(env, 'PG_HOST'),
+        host,
         port,
         database: readRequiredVariable(env, 'PG_DATABASE'),
         schema: readRequiredVariable(env, 'PG_SCHEMA'),
@@ -85,4 +87,12 @@ function getPool(): Pool {
 
 export async function execute(query: string, params?: unknown[]): Promise<void> {
     await getPool().query(query, params);
+}
+
+export async function query<T extends QueryResultRow = QueryResultRow>(
+    statement: string,
+    params?: unknown[],
+): Promise<T[]> {
+    const result = await getPool().query<T>(statement, params);
+    return result.rows;
 }
