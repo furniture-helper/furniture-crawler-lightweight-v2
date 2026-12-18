@@ -1,4 +1,5 @@
 import { normalizeBaseUrl } from './utils/EndpointUrl.js';
+import { EventCategory, type EventStreamConfiguration } from './events/EventsManager.js';
 
 const DEFAULT_DOMAINS = [
     // 'damro.lk',
@@ -63,6 +64,7 @@ export interface CrawlerConfig {
     requestTimeoutMs: number;
     headless: boolean;
     camoufoxInstallDir?: string;
+    events?: EventStreamConfiguration;
 }
 
 function readPositiveInteger(
@@ -125,11 +127,43 @@ function readSeedUrls(env: Readonly<Record<string, string | undefined>>): string
     return [...new Set(entries.map(normalizeBaseUrl))];
 }
 
+function readEventConfiguration(
+    env: Readonly<Record<string, string | undefined>>,
+): EventStreamConfiguration | undefined {
+    const rawBrokers = env.KAFKA_BROKERS?.trim() || env.KAFKA_BROKER?.trim();
+    if (!rawBrokers) {
+        return undefined;
+    }
+
+    const brokers = [...new Set(rawBrokers.split(',').map((broker) => broker.trim()).filter(Boolean))];
+    if (brokers.length === 0) {
+        throw new TypeError('KAFKA_BROKERS must contain at least one broker');
+    }
+    const topics = {
+        [EventCategory.CRAWL]: env.CRAWLER_EVENTS_TOPIC?.trim(),
+        [EventCategory.CLASSIFICATION]: env.CLASSIFICATION_EVENTS_TOPIC?.trim(),
+        [EventCategory.EXTRACTION]: env.EXTRACTION_EVENTS_TOPIC?.trim(),
+    };
+    for (const [category, topic] of Object.entries(topics)) {
+        if (!topic) {
+            throw new TypeError(`The topic environment variable for ${category} events is required with KAFKA_BROKERS`);
+        }
+    }
+
+    return {
+        brokers,
+        topics: topics as Readonly<Record<EventCategory, string>>,
+        batchSize: readPositiveInteger(env, 'EVENT_BATCH_SIZE', 100),
+        flushIntervalMs: readPositiveInteger(env, 'EVENT_FLUSH_INTERVAL_MS', 1000),
+    };
+}
+
 export function loadConfig(
     env: Readonly<Record<string, string | undefined>> = process.env,
 ): CrawlerConfig {
     const seedUrls = readSeedUrls(env);
     const installDir = env.CAMOUFOX_INSTALL_DIR?.trim();
+    const events = readEventConfiguration(env);
 
     return {
         seedUrls,
@@ -140,5 +174,6 @@ export function loadConfig(
         requestTimeoutMs: readPositiveInteger(env, 'REQUEST_TIMEOUT_MS', 30_000),
         headless: readBoolean(env, 'HEADLESS', true),
         ...(installDir ? { camoufoxInstallDir: installDir } : {}),
+        ...(events ? { events } : {}),
     };
 }

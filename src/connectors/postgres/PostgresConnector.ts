@@ -1,5 +1,6 @@
 import { Signer } from '@aws-sdk/rds-signer';
 import { Pool } from 'pg';
+import { logger } from '../../logging/JsonLogger.js';
 import { RdsIamTokenProvider } from './RdsIamTokenProvider.js';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -72,7 +73,10 @@ function getPool(): Pool {
     });
 
     newPool.on('error', (error) => {
-        console.error('PostgreSQL pool idle client error:', error);
+        logger.error({
+            event: 'PostgreSQL pool idle client error',
+            error: error.message,
+        });
     });
 
     pool = newPool;

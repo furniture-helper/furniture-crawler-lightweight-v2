@@ -1,18 +1,27 @@
 import { createProductCrawler } from './Crawler.js';
 import { loadConfig } from './config.js';
 import { PostgreSQLStorage } from './storage/PostgreSQLStorage.js';
-import {CSVStore} from "./storage/CSVStore.js";
+import { logger } from './logging/JsonLogger.js';
+import { KafkaEventsManager } from './events/KafkaEventsManager.js';
+import { NoopEventsManager } from './events/NoopEventsManager.js';
 
 async function main(): Promise<void> {
     const config = loadConfig();
-    // const storage = new PostgreSQLStorage();
-    const storage = new CSVStore();
-    const crawler = await createProductCrawler(config, storage);
-    await crawler.run(config.seedUrls);
+    const storage = new PostgreSQLStorage();
+    // const storage = new CSVStore();
+    const eventsManager = config.events
+        ? new KafkaEventsManager(config.events)
+        : new NoopEventsManager();
+    try {
+        const crawler = await createProductCrawler(config, storage, eventsManager);
+        await crawler.run(config.seedUrls);
+    } finally {
+        await eventsManager.close();
+    }
 }
 
 main().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`Crawler startup failed: ${message}`);
+    logger.error({ event: 'Crawler startup failed', error: message });
     process.exitCode = 1;
 });

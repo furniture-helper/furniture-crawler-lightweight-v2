@@ -1,3 +1,5 @@
+import { logger } from '../../logging/JsonLogger.js';
+
 const IAM_TOKEN_VALIDITY_MS = 15 * 60 * 1000;
 const TOKEN_REFRESH_LEAD_MS = 5 * 60 * 1000;
 const TOKEN_REFRESH_RETRY_MS = 60 * 1000;
@@ -65,7 +67,10 @@ export class RdsIamTokenProvider {
         this.refreshTimer = setTimeout(() => {
             this.refreshTimer = undefined;
             void this.refresh().catch((error: unknown) => {
-                console.error('RDS IAM token refresh failed; retrying.', error);
+                logger.error({
+                    event: 'RDS IAM token refresh failed; retrying',
+                    error: error instanceof Error ? error.message : String(error),
+                });
                 this.scheduleRefresh(TOKEN_REFRESH_RETRY_MS);
             });
         }, Math.max(0, delayMs));

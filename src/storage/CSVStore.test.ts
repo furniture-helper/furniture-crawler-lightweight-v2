@@ -89,8 +89,8 @@ test('writes crawl records to crawl_logs.csv and replaces stale output on first 
         await writeFile(logFilePath, 'stale data\r\n', 'utf8');
         const store = new CSVStore(filePath);
         await Promise.all([
-            store.LogCrawl('shop.example', 12, firstCrawledAt),
-            store.LogCrawl('second.example', 0, secondCrawledAt),
+            store.logCrawl('shop.example', 12, firstCrawledAt),
+            store.logCrawl('second.example', 0, secondCrawledAt),
         ]);
 
         assert.equal(

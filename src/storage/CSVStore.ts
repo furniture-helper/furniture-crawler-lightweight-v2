@@ -36,7 +36,7 @@ export class CSVStore implements Storage {
 
     constructor(private readonly filePath = resolve('storage', 'products.csv')) {}
 
-    LogCrawl(domain: string, numProducts: number, crawledAt: Date): Promise<void> {
+    logCrawl(domain: string, numProducts: number, crawledAt: Date): Promise<void> {
         const logFilePath = resolve(dirname(this.filePath), 'crawl_logs.csv');
         const write = this.writeQueue.then(async () => {
             await mkdir(dirname(logFilePath), { recursive: true });

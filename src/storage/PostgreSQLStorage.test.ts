@@ -144,7 +144,7 @@ test('logs a completed crawl with a parameterized insert', async (t) => {
         });
 
         const crawledAt = new Date('2026-12-19T10:00:00.000Z');
-        await new PostgreSQLStorage().LogCrawl('shop.example', 12, crawledAt);
+        await new PostgreSQLStorage().logCrawl('shop.example', 12, crawledAt);
 
         assert.match(capturedQuery, /INSERT INTO structured_crawler_logs \(domain, num_products, crawled_at\)/i);
         assert.match(capturedQuery, /VALUES \(\$1, \$2, \$3\)/i);

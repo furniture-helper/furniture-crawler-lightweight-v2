@@ -11,6 +11,9 @@ import { PlaywrightJsonHttpClient } from './http/PlaywrightJsonHttpClient.js';
 import { CrawlerRegistry } from './registry/CrawlerRegistry.js';
 import type { Storage } from './storage/Storage.js';
 import { getStoreDomain, normalizeBaseUrl } from './utils/EndpointUrl.js';
+import { logger } from './logging/JsonLogger.js';
+import { CrawlerEventStatus, type EventsManager } from './events/EventsManager.js';
+import { NoopEventsManager } from './events/NoopEventsManager.js';
 
 const BLOCKED_RESOURCE_TYPES = new Set(['image', 'stylesheet', 'media', 'font']);
 const CAMOUFOX_EXECUTABLE_NAMES = new Set([
@@ -57,6 +60,7 @@ async function findCamoufoxExecutable(directory: string): Promise<string | undef
 export async function createProductCrawler(
     config: CrawlerConfig,
     storage: Storage,
+    eventsManager: EventsManager = new NoopEventsManager(),
 ): Promise<PlaywrightCrawler> {
     const executablePath = config.camoufoxInstallDir
         ? await findCamoufoxExecutable(config.camoufoxInstallDir)
@@ -102,7 +106,7 @@ export async function createProductCrawler(
                 });
             },
         ],
-        requestHandler: async ({ request, page, pushData, log }) => {
+        requestHandler: async ({ request, page, pushData }) => {
             const baseUrl = normalizeBaseUrl(new URL(request.url).origin);
             const requestHandlerStartedAt = Date.now();
             const client = new PlaywrightJsonHttpClient(
@@ -110,20 +114,22 @@ export async function createProductCrawler(
                 config.requestTimeoutMs,
             );
 
-            log.info('Request handler started', { storeUrl: baseUrl });
+            logger.info({ event: 'Request handler started', storeUrl: baseUrl });
 
             try {
                 const adapterSelectionStartedAt = Date.now();
-                log.info('Selecting store adapter', { storeUrl: baseUrl });
+                logger.info({ event: 'Selecting store adapter', storeUrl: baseUrl });
                 const adapter = await registry.select(baseUrl, client);
-                log.info('Store adapter selected', {
+                logger.info({
+                    event: 'Store adapter selected',
                     storeUrl: baseUrl,
                     crawler: adapter.name,
                     elapsedMs: Date.now() - adapterSelectionStartedAt,
                 });
 
                 const productCrawlStartedAt = Date.now();
-                log.info('Product crawl started', {
+                logger.info({
+                    event: 'Product crawl started',
                     storeUrl: baseUrl,
                     crawler: adapter.name,
                 });
@@ -135,11 +141,12 @@ export async function createProductCrawler(
                         endpointUrl: progress.url,
                     };
                     if (progress.status === 'started') {
-                        log.info('Product API page started', pageContext);
+                        logger.info({ event: 'Product API page started', ...pageContext });
                         return;
                     }
 
-                    log.info('Product API page completed', {
+                    logger.info({
+                        event: 'Product API page completed',
                         ...pageContext,
                         itemCount: progress.itemCount,
                         productCount: progress.productCount,
@@ -147,17 +154,18 @@ export async function createProductCrawler(
                     });
                 });
                 const crawledAt = new Date();
-                log.info('Product crawl completed', {
+                logger.info({
+                    event: 'Product crawl completed',
                     storeUrl: baseUrl,
                     crawler: adapter.name,
                     productCount: products.length,
                     elapsedMs: Date.now() - productCrawlStartedAt,
                 });
-                await storage.LogCrawl(getStoreDomain(baseUrl), products.length, crawledAt);
 
                 if (products.length > 0) {
                     const datasetWriteStartedAt = Date.now();
-                    log.info('Dataset write started', {
+                    logger.info({
+                        event: 'Dataset write started',
                         storeUrl: baseUrl,
                         productCount: products.length,
                     });
@@ -165,7 +173,8 @@ export async function createProductCrawler(
                         ...product,
                         sourceUrl: baseUrl,
                     })));
-                    log.info('Dataset write completed', {
+                    logger.info({
+                        event: 'Dataset write completed',
                         storeUrl: baseUrl,
                         productCount: products.length,
                         elapsedMs: Date.now() - datasetWriteStartedAt,
@@ -173,35 +182,71 @@ export async function createProductCrawler(
                 }
 
                 const storageWriteStartedAt = Date.now();
-                log.info('Storage write started', {
+                logger.info({
+                    event: 'Storage write started',
                     storeUrl: baseUrl,
                     productCount: products.length,
                 });
                 await storage.store(products);
-                log.info('Storage write completed', {
+                logger.info({
+                    event: 'Storage write completed',
                     storeUrl: baseUrl,
                     productCount: products.length,
                     elapsedMs: Date.now() - storageWriteStartedAt,
                 });
-                log.info('Crawl result', {
+                logger.info({
+                    event: 'Crawl result',
                     storeUrl: baseUrl,
                     crawler: adapter.name,
                     productCount: products.length,
                     elapsedMs: Date.now() - requestHandlerStartedAt,
                 });
+                await storage.logCrawl(getStoreDomain(baseUrl), products.length, crawledAt);
+                for (const product of products) {
+                    const productPrice = Number(product.price);
+                    if (product.price.trim().length === 0 || !Number.isFinite(productPrice)) {
+                        logger.warn({
+                            event: 'Skipping extraction event with an invalid product price',
+                            storeUrl: baseUrl,
+                            productUrl: product.productUrl,
+                            price: product.price,
+                        });
+                        continue;
+                    }
+                    await eventsManager.pushExtractionEvent(
+                        product.productUrl,
+                        product.title,
+                        productPrice,
+                        product.image,
+                        product.available,
+                    );
+                }
+                await eventsManager.pushCrawlEvent(
+                    baseUrl,
+                    Date.now() - requestHandlerStartedAt,
+                    CrawlerEventStatus.SUCCESS,
+                );
             } catch (error) {
                 if (error instanceof UnsupportedStoreError) {
-                    log.info('No registered crawler supports this store', {
+                    logger.info({
+                        event: 'No registered crawler supports this store',
                         storeUrl: baseUrl,
                         elapsedMs: Date.now() - requestHandlerStartedAt,
                     });
                     return;
                 }
-                log.error('Store crawl failed', {
+                logger.error({
+                    event: 'Store crawl failed',
                     storeUrl: baseUrl,
                     error: errorMessage(error),
                     elapsedMs: Date.now() - requestHandlerStartedAt,
                 });
+                await eventsManager.pushCrawlEvent(
+                    baseUrl,
+                    Date.now() - requestHandlerStartedAt,
+                    CrawlerEventStatus.FAILURE,
+                    errorMessage(error),
+                );
                 throw error;
             }
         },

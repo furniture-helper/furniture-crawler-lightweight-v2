@@ -44,8 +44,16 @@ Crawler dataset records are written to `storage/datasets/default/`; product reco
 | `REQUEST_TIMEOUT_MS` | `30000` | Timeout for each product endpoint request |
 | `HEADLESS` | `true` | Run Camoufox headlessly (`true`/`false`, `1`/`0`, `yes`/`no`, or `on`/`off`) |
 | `CAMOUFOX_INSTALL_DIR` | Camoufox default | Optional installed-browser directory; if set, it must contain a supported Camoufox/Firefox executable |
+| `KAFKA_BROKERS` / `KAFKA_BROKER` | Disabled | Optional comma-separated broker list or single broker (the singular name is supported for compatibility); setting one enables event streaming |
+| `CRAWLER_EVENTS_TOPIC` | — | Kafka topic for crawl success/failure events (required when Kafka is enabled) |
+| `CLASSIFICATION_EVENTS_TOPIC` | — | Kafka topic for classification events (required when Kafka is enabled) |
+| `EXTRACTION_EVENTS_TOPIC` | — | Kafka topic for extracted product events (required when Kafka is enabled) |
+| `EVENT_BATCH_SIZE` | `100` | Maximum number of queued events before a batch is published |
+| `EVENT_FLUSH_INTERVAL_MS` | `1000` | Maximum delay before a partial event batch is published |
 
 Invalid numeric, boolean, or URL configuration fails at startup instead of silently falling back.
+
+When Kafka is configured, the crawler batches crawl and product extraction events with KafkaJS. Crawl events include the store URL, normalized domain, duration, status, and (on failure) the error. Extraction events include the product URL, title, numeric price, image URL, and stock status. Event headers include `host` and `region`; host uses `RUNNING_MODE` or, in ECS, the task ID when task metadata is available. Event delivery is best-effort: publish errors are logged and do not fail a crawl. Remaining events are flushed and the producer is closed when the crawler exits. The manager also supports classification events, but the current crawler has no classification step to emit them from.
 
 On Linux, install the browser's system libraries if the host does not already provide them. For example, Playwright provides `npx playwright install-deps firefox`.
 

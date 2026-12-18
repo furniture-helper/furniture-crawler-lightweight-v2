@@ -1,6 +1,7 @@
 import { execute } from '../connectors/postgres/PostgresConnector.js';
 import type { Product } from '../products/Product.js';
 import type { Storage } from './Storage.js';
+import { logger } from '../logging/JsonLogger.js';
 
 const PRODUCT_BATCH_SIZE = 25;
 const PRODUCT_PARAMETER_COUNT = 6;
@@ -115,7 +116,7 @@ async function upsertProducts(products: readonly Product[]): Promise<void> {
 }
 
 export class PostgreSQLStorage implements Storage {
-    async LogCrawl(domain: string, numProducts: number, crawledAt: Date): Promise<void> {
+    async logCrawl(domain: string, numProducts: number, crawledAt: Date): Promise<void> {
         await execute(
             `INSERT INTO structured_crawler_logs (domain, num_products, crawled_at)
              VALUES ($1, $2, $3)`,
@@ -127,7 +128,11 @@ export class PostgreSQLStorage implements Storage {
         const failures: Error[] = [];
 
         const recordFailure = (product: Product, error: unknown): void => {
-            console.error(`Failed to store product ${product.productUrl} in PostgreSQL database:`, error);
+            logger.error({
+                event: 'Product storage failed',
+                productUrl: product.productUrl,
+                error: error instanceof Error ? error.message : String(error),
+            });
             failures.push(new Error(
                 `Unable to store product ${product.productUrl}`,
                 { cause: error },
@@ -135,14 +140,14 @@ export class PostgreSQLStorage implements Storage {
         };
 
         const recordSuccess = (product: Product): void => {
-            console.log(`Successfully stored product ${product.productUrl} in PostgreSQL database.`);
+            logger.debug({ event: 'Product stored', productUrl: product.productUrl });
         };
 
         for (let offset = 0; offset < products.length; offset += PRODUCT_BATCH_SIZE) {
             const batch = products.slice(offset, offset + PRODUCT_BATCH_SIZE);
 
             for (const product of batch) {
-                console.log(`Storing product ${product.productUrl} in PostgreSQL database...`);
+                logger.debug({ event: 'Product storage started', productUrl: product.productUrl });
             }
 
             try {
@@ -156,7 +161,6 @@ export class PostgreSQLStorage implements Storage {
                     continue;
                 }
 
-                // A failed multi-row statement is atomic; retry rows individually to isolate failures.
                 for (const product of batch) {
                     try {
                         await upsertProducts([product]);
