@@ -53,7 +53,7 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}/furniture-crawler-lightweight-v2:${{ env.IMAGE_TAG }}
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}/furniture-crawler-lightweight-v2:latest
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}/furniture-lightweight-crawler-v2:${{ env.IMAGE_TAG }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}/furniture-lightweight-crawler-v2:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

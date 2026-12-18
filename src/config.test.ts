@@ -9,6 +9,8 @@ test('loads the documented domains from the default file and uses conservative r
     assert.ok(config.seedUrls.length > 0);
     assert.equal(config.maxRequestsPerCrawl, config.seedUrls.length);
     assert.equal(config.maxConcurrency, 1);
+    assert.equal(config.requestHandlerTimeoutSecs, 600);
+    assert.equal(config.requestTimeoutMs, 60_000);
     assert.equal(config.headless, true);
     assert.equal(config.seedUrls[0], 'https://damro.lk');
     assert.equal(config.seedUrls.at(-1), 'https://pcpro.lk');

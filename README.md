@@ -42,8 +42,8 @@ Crawler dataset records are written to `storage/datasets/default/`; product reco
 | `MAX_CONCURRENCY` | `1` | Maximum stores processed concurrently |
 | `MAX_REQUESTS_PER_CRAWL` | Number of seeds | Crawlee's request limit |
 | `NAVIGATION_TIMEOUT_S` | `30` | Browser navigation timeout |
-| `REQUEST_HANDLER_TIMEOUT_S` | `120` | Maximum time per store request handler |
-| `REQUEST_TIMEOUT_MS` | `30000` | Timeout for each product endpoint request |
+| `REQUEST_HANDLER_TIMEOUT_S` | `600` | Maximum time per store request handler (10 minutes) |
+| `REQUEST_TIMEOUT_MS` | `60000` | Timeout for each product endpoint request (60 seconds) |
 | `HEADLESS` | `true` | Run Camoufox headlessly (`true`/`false`, `1`/`0`, `yes`/`no`, or `on`/`off`) |
 | `LOG_LEVEL` | `info` | Minimum log severity: `debug`, `info`, `warn`/`warning`, or `error` (case-insensitive) |
 | `CAMOUFOX_INSTALL_DIR` | Camoufox default | Optional installed-browser directory; if set, it must contain a supported Camoufox/Firefox executable |
