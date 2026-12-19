@@ -43,6 +43,56 @@ test('detects a valid empty Shopify product array', async () => {
     assert.equal(await new ShopifyCrawler().detect('https://shop.example', client), true);
 });
 
+test('preserves www in Shopify product URLs when either same-store URL uses it', async () => {
+    const cases = [
+        {
+            baseUrl: 'https://shop.example',
+            resolvedPageUrl: 'https://www.shop.example/',
+            expectedUrl: 'https://www.shop.example/products/chair',
+        },
+        {
+            baseUrl: 'https://www.shop.example',
+            resolvedPageUrl: 'https://shop.example/',
+            expectedUrl: 'https://www.shop.example/products/chair',
+        },
+        {
+            baseUrl: 'https://shop.example',
+            resolvedPageUrl: 'https://shop.example/',
+            expectedUrl: 'https://shop.example/products/chair',
+        },
+        {
+            baseUrl: 'https://shop.example',
+            resolvedPageUrl: 'https://www.other.example/',
+            expectedUrl: 'https://shop.example/products/chair',
+        },
+    ];
+
+    for (const { baseUrl, resolvedPageUrl, expectedUrl } of cases) {
+        const client = new FakeJsonHttpClient([
+            {
+                status: 200,
+                body: {
+                    products: [{
+                        title: 'Chair',
+                        handle: 'chair',
+                        variants: [{ sku: 'CHAIR-1', price: '125.00', available: true }],
+                        images: [],
+                    }],
+                },
+            },
+        ]);
+
+        const products = await new ShopifyCrawler(noWaitThrottle()).crawl(
+            baseUrl,
+            client,
+            undefined,
+            resolvedPageUrl,
+        );
+
+        assert.equal(products[0]?.productUrl, expectedUrl);
+    }
+});
+
 test('maps each variant and continues after a full page', async () => {
     const firstPage = Array.from({ length: SHOPIFY_PAGE_SIZE }, (_, index) => ({
         title: `Product ${index}`,

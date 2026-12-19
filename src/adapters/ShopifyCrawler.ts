@@ -45,6 +45,25 @@ function buildShopifyProductUrl(handle: string, baseUrl: string, context: string
     return new URL(`/products/${encodeURIComponent(handle)}`, baseUrl).toString();
 }
 
+function getShopifyProductUrlBase(baseUrl: string, resolvedPageUrl?: string): string {
+    const base = new URL(baseUrl);
+    if (resolvedPageUrl === undefined) {
+        return base.origin;
+    }
+
+    const resolvedPage = new URL(resolvedPageUrl);
+    const baseHostname = base.hostname.replace(/^www\./i, '');
+    const resolvedHostname = resolvedPage.hostname.replace(/^www\./i, '');
+    if (baseHostname !== resolvedHostname) {
+        return base.origin;
+    }
+
+    if (/^www\./i.test(base.hostname) || /^www\./i.test(resolvedPage.hostname)) {
+        base.hostname = `www.${baseHostname}`;
+    }
+    return base.origin;
+}
+
 function mapShopifyProducts(
     items: unknown[],
     context: string,
@@ -100,9 +119,11 @@ export class ShopifyCrawler implements EndpointAdapter {
         baseUrl: string,
         client: JsonHttpClient,
         onPageProgress?: (progress: PageCrawlProgress) => void,
+        resolvedPageUrl?: string,
     ): Promise<Product[]> {
         const products: Product[] = [];
         const domain = getStoreDomain(baseUrl);
+        const productUrlBase = getShopifyProductUrlBase(baseUrl, resolvedPageUrl);
         for (let page = 1; ; page += 1) {
             const url = buildShopifyEndpointUrl(baseUrl, page);
             const pageStartedAt = Date.now();
@@ -118,7 +139,7 @@ export class ShopifyCrawler implements EndpointAdapter {
                 throw new Error(`${context} does not contain a products array`);
             }
             const productCountBeforePage = products.length;
-            products.push(...mapShopifyProducts(items, context, baseUrl, domain));
+            products.push(...mapShopifyProducts(items, context, productUrlBase, domain));
             onPageProgress?.({
                 status: 'completed',
                 page,

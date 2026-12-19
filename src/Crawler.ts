@@ -152,7 +152,7 @@ export async function createProductCrawler(
                         productCount: progress.productCount,
                         elapsedMs: progress.elapsedMs,
                     });
-                });
+                }, page.url());
                 const crawledAt = new Date();
                 logger.info({
                     event: 'Product crawl completed',

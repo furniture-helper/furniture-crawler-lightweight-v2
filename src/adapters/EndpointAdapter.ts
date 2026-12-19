@@ -19,5 +19,6 @@ export interface EndpointAdapter {
         baseUrl: string,
         client: JsonHttpClient,
         onPageProgress?: (progress: PageCrawlProgress) => void,
+        resolvedPageUrl?: string,
     ): Promise<Product[]>;
 }
